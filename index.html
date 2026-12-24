@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon.png">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0f172a">
 <title>Monefy — Keluarga Harmoni</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
@@ -1117,6 +1117,11 @@
       <span>Jadikan <strong>Tagihan Rutin Bulanan</strong> (muncul di Kalender &amp; Hutang)</span>
     </label>
 
+    <label id="chkSharedWrap" style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:12px;background:#eff6ff;padding:9px;border-radius:10px;border:1px solid #bfdbfe;color:#1e40af;">
+      <input type="checkbox" id="fShared">
+      <span>Masukkan ke <strong>Tagihan / Pengeluaran Bersama</strong> (terpisah dari porsi pribadi)</span>
+    </label>
+
     <button type="button" class="btn-solid" id="btnSaveTx" onclick="submitTx()">Simpan Transaksi</button>
   </div>
 </div>
@@ -1730,6 +1735,16 @@
     return bFound ? bFound.icon : "📌";
   }
 
+  function isSharedOutTx(t) {
+    if (!t || t.type !== "out") return false;
+    return t.shared === true || t.category === "Cicilan & Tagihan" || t.category === "Tagihan Listrik, Air & Net";
+  }
+
+  function isExcludedFromBudget(t) {
+    if (!t || t.type !== "out") return false;
+    return t.category === "Cicilan & Tagihan";
+  }
+
   function iconSelectOptions(selected) {
     return ICON_CHOICES.map(ic => `<option value="${ic}" ${ic === selected ? "selected" : ""}>${ic}</option>`).join("");
   }
@@ -1909,7 +1924,7 @@
 
     const unpaidDebts = state.debts.filter(d => !d.paid);
     const curYM = TODAY_STR.slice(0, 7);
-    const monthOut = state.transactions.filter(t => t.type === "out" && t.date.startsWith(curYM)).reduce((s, t) => s + t.amount, 0);
+    const monthOut = state.transactions.filter(t => t.type === "out" && !isExcludedFromBudget(t) && t.date.startsWith(curYM)).reduce((s, t) => s + t.amount, 0);
     const totalBudgetCap = getTotalBudgetCap();
 
     let msg = `*RINGKASAN JADWAL & KEUANGAN ${state.settings.familyName.toUpperCase()}*\n📅 Tanggal: ${TODAY_STR}\n\n`;
@@ -2039,7 +2054,7 @@
 
     const curYM = TODAY_STR.slice(0, 7);
     const monthOut = state.transactions
-      .filter(t => t.type === "out" && t.date.startsWith(curYM))
+      .filter(t => t.type === "out" && !isExcludedFromBudget(t) && t.date.startsWith(curYM))
       .reduce((s, t) => s + t.amount, 0);
     const budget = getTotalBudgetCap();
     if (budget > 0 && monthOut >= budget * 0.85) {
@@ -2169,6 +2184,7 @@
 
     document.getElementById("ocrBlock").style.display = mode === "out" ? "block" : "none";
     document.getElementById("chkRoutineWrap").style.display = (mode === "out" && !editingTxId) ? "flex" : "none";
+    document.getElementById("chkSharedWrap").style.display = mode === "out" ? "flex" : "none";
     document.getElementById("regularFields").style.display = mode === "trf" ? "none" : "block";
     document.getElementById("transferFields").style.display = mode === "trf" ? "block" : "none";
 
@@ -2213,6 +2229,7 @@
     document.getElementById("fDate").value = presetDate || TODAY_STR;
     document.getElementById("fNote").value = "";
     document.getElementById("fRoutine").checked = false;
+    document.getElementById("fShared").checked = false;
     document.getElementById("ocrInput").value = "";
     document.getElementById("ocrImg").style.display = "none";
     document.getElementById("ocrMsg").textContent = "Ambil foto struk belanja untuk membaca total & catatan otomatis.";
@@ -2237,6 +2254,7 @@
     document.getElementById("fAmount").value = tx.amount;
     document.getElementById("fDate").value = tx.date;
     document.getElementById("fNote").value = tx.note || "";
+    document.getElementById("fShared").checked = !!tx.shared;
     document.getElementById("ocrImg").style.display = "none";
 
     if (tx.type === "trf") {
@@ -2346,7 +2364,8 @@
         wallet: document.getElementById("fWallet").value,
         user: document.getElementById("fUser").value,
         note: document.getElementById("fNote").value.trim(),
-        routine: !editingTxId && txMode === "out" && document.getElementById("fRoutine").checked
+        routine: !editingTxId && txMode === "out" && document.getElementById("fRoutine").checked,
+        shared: txMode === "out" && document.getElementById("fShared").checked
       };
     }
 
@@ -3004,7 +3023,7 @@
       const totalSav = state.wallets.filter(w => w.type === "Tabungan").reduce((s, w) => s + getWalletBalance(w), 0);
 
       const curYM = TODAY_STR.slice(0, 7);
-      const monthOut = state.transactions.filter(t => t.type === "out" && t.date.startsWith(curYM)).reduce((s, t) => s + t.amount, 0);
+      const monthOut = state.transactions.filter(t => t.type === "out" && !isExcludedFromBudget(t) && t.date.startsWith(curYM)).reduce((s, t) => s + t.amount, 0);
       const totalBudgetCap = getTotalBudgetCap();
       const sisaAnggaran = totalBudgetCap - monthOut;
       const savingPct = kasIn > 0 ? Math.min(100, Math.round((savTx / kasIn) * 100)) : 0;
@@ -3704,7 +3723,7 @@
     // 6. HALAMAN ANGGARAN
     else if (currentTab === "anggaran") {
       const curYM = TODAY_STR.slice(0, 7);
-      const monthOutTx = state.transactions.filter(t => t.type === "out" && t.date.startsWith(curYM));
+      const monthOutTx = state.transactions.filter(t => t.type === "out" && !isExcludedFromBudget(t) && t.date.startsWith(curYM));
       const totalLimit = state.budgets.reduce((s, b) => s + Number(b.limit || 0), 0);
       const totalSpent = monthOutTx.reduce((s, t) => s + Number(t.amount || 0), 0);
       const totalRem = totalLimit - totalSpent;
@@ -3878,7 +3897,8 @@
     else if (currentTab === "laporan") {
       const prevYM = addMonthsToYM(reportMonth, -1);
 
-      const curIn = state.transactions.filter(t => t.type === "in" && t.date.startsWith(reportMonth)).reduce((s, t) => s + t.amount, 0);
+      const curInTx = state.transactions.filter(t => t.type === "in" && t.date.startsWith(reportMonth));
+      const curIn = curInTx.reduce((s, t) => s + t.amount, 0);
       const prevIn = state.transactions.filter(t => t.type === "in" && t.date.startsWith(prevYM)).reduce((s, t) => s + t.amount, 0);
 
       const curOutTx = state.transactions.filter(t => t.type === "out" && t.date.startsWith(reportMonth));
@@ -3893,10 +3913,24 @@
 
       const byCat = {};
       const byUser = {};
+      let sharedOut = 0;
+
       curOutTx.forEach(t => {
         byCat[t.category] = (byCat[t.category] || 0) + t.amount;
-        byUser[t.user] = (byUser[t.user] || 0) + t.amount;
+        if (isSharedOutTx(t)) {
+          sharedOut += t.amount;
+        } else {
+          byUser[t.user] = (byUser[t.user] || 0) + t.amount;
+        }
       });
+
+      const inByUser = {};
+      curInTx.forEach(t => {
+        inByUser[t.user] = (inByUser[t.user] || 0) + t.amount;
+      });
+
+      const memberOutEntries = Object.entries(byUser).sort((a, b) => b[1] - a[1]);
+      const memberInEntries = Object.entries(inByUser).sort((a, b) => b[1] - a[1]);
 
       v.innerHTML = `
         <div class="panel">
@@ -3941,14 +3975,29 @@
         </div>
 
         <div class="panel">
+          <div class="panel-head"><h3>💰 Pemasukan per Anggota (${formatYMIndo(reportMonth)})</h3></div>
+          ${curIn === 0 ? '<div class="empty-txt">Belum ada data pemasukan pada bulan ini.</div>' : memberInEntries.map(([u, val]) => {
+            const pct = Math.round((val / curIn) * 100);
+            return `
+              <div style="margin-bottom:11px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;">
+                  <span>${escHtml(u)}</span><strong>${rp(val)} (${pct}%)</strong>
+                </div>
+                <div class="prog-track"><div class="prog-fill" style="width:${pct}%;background:#10b981;"></div></div>
+              </div>`;
+          }).join("")}
+        </div>
+
+        <div class="panel">
           <div class="panel-head"><h3>📊 Pengeluaran per Kategori (${formatYMIndo(reportMonth)})</h3></div>
           ${curOut === 0 ? '<div class="empty-txt">Belum ada data pengeluaran pada bulan ini.</div>' : Object.entries(byCat).sort((a,b) => b[1]-a[1]).map(([k, val]) => {
             const pct = Math.round((val / curOut) * 100);
             const ico = getCatIcon("out", k);
+            const isSharedCat = k === "Cicilan & Tagihan" || k === "Tagihan Listrik, Air & Net";
             return `
               <div style="margin-bottom:11px;">
                 <div style="display:flex;justify-content:space-between;font-size:12px;">
-                  <span>${ico} ${escHtml(k)}</span><strong>${rp(val)} (${pct}%)</strong>
+                  <span>${ico} ${escHtml(k)} ${isSharedCat ? '<span class="pill-mini pill-evt">Bersama</span>' : ''}</span><strong>${rp(val)} (${pct}%)</strong>
                 </div>
                 <div class="prog-track"><div class="prog-fill" style="width:${pct}%;"></div></div>
               </div>`;
@@ -3957,16 +4006,26 @@
 
         <div class="panel">
           <div class="panel-head"><h3>👥 Pengeluaran per Anggota (${formatYMIndo(reportMonth)})</h3></div>
-          ${curOut === 0 ? '<div class="empty-txt">Belum ada data pengeluaran pada bulan ini.</div>' : Object.entries(byUser).sort((a,b) => b[1]-a[1]).map(([u, val]) => {
-            const pct = Math.round((val / curOut) * 100);
-            return `
+          ${curOut === 0 ? '<div class="empty-txt">Belum ada data pengeluaran pada bulan ini.</div>' : `
+            ${sharedOut > 0 ? `
               <div style="margin-bottom:11px;">
                 <div style="display:flex;justify-content:space-between;font-size:12px;">
-                  <span>${escHtml(u)}</span><strong>${rp(val)} (${pct}%)</strong>
+                  <span>🏠 Tagihan &amp; Pengeluaran Bersama</span><strong>${rp(sharedOut)} (${Math.round((sharedOut / curOut) * 100)}%)</strong>
                 </div>
-                <div class="prog-track"><div class="prog-fill" style="width:${pct}%;background:#0284c7;"></div></div>
-              </div>`;
-          }).join("")}
+                <div class="prog-track"><div class="prog-fill" style="width:${Math.round((sharedOut / curOut) * 100)}%;background:#d97706;"></div></div>
+              </div>
+            ` : ""}
+            ${memberOutEntries.map(([u, val]) => {
+              const pct = Math.round((val / curOut) * 100);
+              return `
+                <div style="margin-bottom:11px;">
+                  <div style="display:flex;justify-content:space-between;font-size:12px;">
+                    <span>${escHtml(u)}</span><strong>${rp(val)} (${pct}%)</strong>
+                  </div>
+                  <div class="prog-track"><div class="prog-fill" style="width:${pct}%;background:#0284c7;"></div></div>
+                </div>`;
+            }).join("")}
+          `}
         </div>
       `;
     }
