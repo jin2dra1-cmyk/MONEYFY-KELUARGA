@@ -839,6 +839,30 @@
     margin-bottom: 12px;
   }
   .ocr-prev { max-width: 100%; max-height: 120px; border-radius: 8px; margin-top: 8px; display: none; }
+  .wallet-bal-hint {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--primary-dark);
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 8px;
+    padding: 5px 9px;
+    margin-top: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .wallet-bal-hint.neg {
+    color: var(--danger);
+    background: #fef2f2;
+    border-color: #fecaca;
+  }
+  .export-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
   .empty-txt { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
   .tag-chip {
     display: inline-flex;
@@ -1067,7 +1091,7 @@
     <div class="grid-2">
       <div class="field">
         <label>Nominal (Rp)</label>
-        <input type="number" id="fAmount" class="input" placeholder="0" inputmode="numeric">
+        <input type="number" id="fAmount" class="input" placeholder="0" inputmode="numeric" oninput="updateModalWalletHints()">
       </div>
       <div class="field">
         <label>Tanggal</label>
@@ -1083,7 +1107,8 @@
         </div>
         <div class="field">
           <label>Dompet</label>
-          <select id="fWallet" class="select"></select>
+          <select id="fWallet" class="select" onchange="updateModalWalletHints()"></select>
+          <div id="fWalletHint" class="wallet-bal-hint" style="display:none;"></div>
         </div>
       </div>
     </div>
@@ -1092,11 +1117,13 @@
       <div class="grid-2">
         <div class="field">
           <label>Dari Dompet (Asal)</label>
-          <select id="fFromWallet" class="select"></select>
+          <select id="fFromWallet" class="select" onchange="updateModalWalletHints()"></select>
+          <div id="fFromWalletHint" class="wallet-bal-hint" style="display:none;"></div>
         </div>
         <div class="field">
           <label>Ke Dompet (Tujuan)</label>
-          <select id="fToWallet" class="select"></select>
+          <select id="fToWallet" class="select" onchange="updateModalWalletHints()"></select>
+          <div id="fToWalletHint" class="wallet-bal-hint" style="display:none;"></div>
         </div>
       </div>
     </div>
@@ -2202,6 +2229,36 @@
         document.getElementById("fWallet").value = kasW.name;
       }
     }
+    updateModalWalletHints();
+  }
+
+  function updateModalWalletHints() {
+    const amtInput = Number(document.getElementById("fAmount")?.value || 0);
+    const fmtHint = (el, wName, delta) => {
+      if (!el) return;
+      const w = state.wallets.find(x => x.name === wName);
+      if (!w) { el.style.display = "none"; return; }
+      const cur = getWalletBalance(w);
+      const after = cur + delta;
+      el.style.display = "flex";
+      el.classList.toggle("neg", (amtInput > 0 ? after : cur) < 0);
+      if (amtInput > 0) {
+        el.innerHTML = `<span>Sisa: ${rp(cur)}</span><span>→ <strong>${rp(after)}</strong></span>`;
+      } else {
+        el.innerHTML = `<span>Sisa dompet:</span><strong>${rp(cur)}</strong>`;
+      }
+    };
+
+    if (txMode === "trf") {
+      const fromW = document.getElementById("fFromWallet")?.value;
+      const toW = document.getElementById("fToWallet")?.value;
+      fmtHint(document.getElementById("fFromWalletHint"), fromW, -amtInput);
+      fmtHint(document.getElementById("fToWalletHint"), toW, amtInput);
+    } else {
+      const wName = document.getElementById("fWallet")?.value;
+      const sign = txMode === "out" ? -amtInput : amtInput;
+      fmtHint(document.getElementById("fWalletHint"), wName, sign);
+    }
   }
 
   function openTxModal(presetDate, presetMode, presetWallet) {
@@ -2209,7 +2266,7 @@
     document.getElementById("modalTxTitle").textContent = "Catat Transaksi Cepat";
     document.getElementById("btnSaveTx").textContent = "Simpan Transaksi";
 
-    const walletOpts = state.wallets.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)}</option>`).join("");
+    const walletOpts = state.wallets.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)} (${rp(getWalletBalance(w))})</option>`).join("");
     document.getElementById("fWallet").innerHTML = walletOpts;
     document.getElementById("fFromWallet").innerHTML = walletOpts;
     document.getElementById("fToWallet").innerHTML = walletOpts;
@@ -2234,6 +2291,7 @@
     document.getElementById("ocrImg").style.display = "none";
     document.getElementById("ocrMsg").textContent = "Ambil foto struk belanja untuk membaca total & catatan otomatis.";
 
+    updateModalWalletHints();
     document.getElementById("modalTx").classList.add("open");
   }
 
@@ -2244,7 +2302,7 @@
     document.getElementById("modalTxTitle").textContent = "Edit Transaksi";
     document.getElementById("btnSaveTx").textContent = "Simpan Perubahan";
 
-    const walletOpts = state.wallets.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)}</option>`).join("");
+    const walletOpts = state.wallets.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)} (${rp(getWalletBalance(w))})</option>`).join("");
     document.getElementById("fWallet").innerHTML = walletOpts;
     document.getElementById("fFromWallet").innerHTML = walletOpts;
     document.getElementById("fToWallet").innerHTML = walletOpts;
@@ -2271,6 +2329,7 @@
     document.getElementById("fUser").innerHTML = state.settings.users.map(u => `<option value="${escHtml(u)}">${escHtml(u)}</option>`).join("");
     document.getElementById("fUser").value = tx.user;
 
+    updateModalWalletHints();
     document.getElementById("modalTx").classList.add("open");
   }
 
@@ -2862,42 +2921,254 @@
     alert("Pengaturan WhatsApp Suami & Istri berhasil disimpan!");
   }
 
-  function backupFamilyData() {
+  function backupFamilyData(silentPrefix) {
     const bundle = {
       app: "Monefy Keluarga Harmoni",
+      version: "v4",
       exportedAt: new Date().toISOString(),
       syncCode: state.settings.syncCode,
       familyName: state.settings.familyName,
+      summary: {
+        wallets: state.wallets.length,
+        transactions: state.transactions.length,
+        debts: state.debts.length,
+        dreams: state.dreams.length,
+        events: state.events.length
+      },
       data: state
     };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json;charset=utf-8" });
     const a = document.createElement("a");
     const safeCode = (state.settings.syncCode || "keluarga").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const prefix = silentPrefix ? "auto-sebelum-restore-" : "cadangan-";
     a.href = URL.createObjectURL(blob);
-    a.download = `cadangan-${safeCode}-${TODAY_STR}.json`;
+    a.download = `${prefix}${safeCode}-${TODAY_STR}.json`;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
   function restoreFamilyData(event) {
-    const file = event.target.files && event.target.files[0];
+    const input = event.target;
+    const file = input.files && input.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = function(e) {
       try {
-        const parsed = JSON.parse(e.target.result);
-        const rawData = parsed && parsed.data && parsed.wallets ? parsed.data : parsed;
-        if (!rawData || !Array.isArray(rawData.wallets)) {
-          alert("Format file cadangan tidak dikenali.");
+        const text = String(e.target.result || "").replace(/^\uFEFF/, "").trim();
+        const parsed = JSON.parse(text);
+
+        // Toleran terhadap format wrapper { data: {...} }, { payload: "..." }, atau langsung object state
+        let rawData = null;
+        if (parsed && parsed.data && typeof parsed.data === "object") {
+          rawData = parsed.data;
+        } else if (parsed && typeof parsed.payload === "string") {
+          rawData = JSON.parse(parsed.payload);
+        } else {
+          rawData = parsed;
+        }
+
+        const looksValid = rawData && typeof rawData === "object" && (
+          Array.isArray(rawData.wallets) ||
+          Array.isArray(rawData.transactions) ||
+          Array.isArray(rawData.debts) ||
+          Array.isArray(rawData.budgets)
+        );
+        if (!looksValid) {
+          alert("Format file cadangan tidak dikenali. Pastikan file adalah hasil Cadangkan Data (.json) dari Monefy.");
+          input.value = "";
           return;
         }
+
+        const txCount = Array.isArray(rawData.transactions) ? rawData.transactions.length : 0;
+        const wCount = Array.isArray(rawData.wallets) ? rawData.wallets.length : 0;
+        const fam = rawData.settings?.familyName || parsed.familyName || "Keluarga";
+        const ok = confirm(
+          `Pulihkan data cadangan berikut?\n\n` +
+          `• Keluarga: ${fam}\n` +
+          `• Dompet: ${wCount} | Transaksi: ${txCount}\n\n` +
+          `Data saat ini akan otomatis dicadangkan dulu (auto-backup) sebelum ditimpa.`
+        );
+        if (!ok) {
+          input.value = "";
+          return;
+        }
+
+        // Auto-backup kondisi sekarang ke localStorage & download
+        try {
+          localStorage.setItem("monefy_harmoni_pre_restore_backup", JSON.stringify(state));
+        } catch (err) {}
+        backupFamilyData(true);
+
         state = hydrateState(rawData);
         save();
-        alert(`Data keluarga "${state.settings.familyName}" berhasil dipulihkan!`);
+        alert(`Data keluarga "${state.settings.familyName}" berhasil dipulihkan (${state.transactions.length} transaksi, ${state.wallets.length} dompet)!`);
       } catch (err) {
-        alert("Gagal membaca file cadangan JSON.");
+        alert("Gagal membaca file cadangan JSON. Pastikan file tidak rusak.");
+      } finally {
+        input.value = "";
       }
     };
-    reader.readAsText(file);
+    reader.readAsText(file, "UTF-8");
+  }
+
+  function restoreLastPreBackup() {
+    try {
+      const raw = localStorage.getItem("monefy_harmoni_pre_restore_backup");
+      if (!raw) return alert("Belum ada cadangan otomatis sebelumnya di perangkat ini.");
+      if (!confirm("Kembalikan data ke kondisi tepat sebelum restore terakhir?")) return;
+      state = hydrateState(JSON.parse(raw));
+      save();
+      alert("Data berhasil dikembalikan ke kondisi sebelum restore terakhir!");
+    } catch (e) {
+      alert("Gagal memulihkan cadangan otomatis.");
+    }
+  }
+
+  // ---------------------------------------------------------
+  // 5. EKSPOR REKAPAN BULANAN DETAIL (CSV & ARSIP HTML)
+  // ---------------------------------------------------------
+  function csvCell(v) {
+    const s = String(v ?? "").replace(/"/g, '""');
+    return `"${s}"`;
+  }
+
+  function exportMonthlyReportCSV(ym) {
+    const targetYM = ym || reportMonth || TODAY_STR.slice(0, 7);
+    const txList = state.transactions
+      .filter(t => (t.date || "").startsWith(targetYM))
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+    if (txList.length === 0) {
+      alert(`Belum ada transaksi pada bulan ${formatYMIndo(targetYM)}.`);
+      return;
+    }
+
+    const totIn = txList.filter(t => t.type === "in").reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totOut = txList.filter(t => t.type === "out").reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totSav = txList.filter(t => t.type === "sav").reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totTrf = txList.filter(t => t.type === "trf").reduce((s, t) => s + Number(t.amount || 0), 0);
+
+    const lines = [];
+    lines.push([csvCell(`REKAPAN BULANAN ${state.settings.familyName.toUpperCase()} - ${formatYMIndo(targetYM)}`)].join(","));
+    lines.push([csvCell("Diekspor pada"), csvCell(TODAY_STR)].join(","));
+    lines.push("");
+    lines.push([csvCell("RINGKASAN"), csvCell("NOMINAL (Rp)")].join(","));
+    lines.push([csvCell("Total Pemasukan"), totIn].join(","));
+    lines.push([csvCell("Total Pengeluaran / Pembelian"), totOut].join(","));
+    lines.push([csvCell("Total Tabungan Disisihkan"), totSav].join(","));
+    lines.push([csvCell("Total Transfer Antar Dompet"), totTrf].join(","));
+    lines.push([csvCell("Selisih Arus Kas (Masuk - Keluar)"), totIn - totOut].join(","));
+    lines.push("");
+
+    const addSection = (title, items, isTransfer) => {
+      lines.push([csvCell(title)].join(","));
+      if (isTransfer) {
+        lines.push(["Tanggal", "Nominal (Rp)", "Dari Dompet", "Ke Dompet", "Pencatat", "Catatan"].map(csvCell).join(","));
+        if (items.length === 0) lines.push([csvCell("Tidak ada data")].join(","));
+        items.forEach(t => {
+          lines.push([csvCell(t.date), Number(t.amount || 0), csvCell(t.fromWallet || ""), csvCell(t.toWallet || ""), csvCell(t.user), csvCell(t.note || "")].join(","));
+        });
+      } else {
+        lines.push(["Tanggal", "Kategori", "Nominal (Rp)", "Dompet", "Pencatat", "Catatan", "Jenis Bersama"].map(csvCell).join(","));
+        if (items.length === 0) lines.push([csvCell("Tidak ada data")].join(","));
+        items.forEach(t => {
+          const sharedTxt = t.type === "out" && isSharedOutTx(t) ? "Bersama" : "Pribadi";
+          lines.push([csvCell(t.date), csvCell(t.category), Number(t.amount || 0), csvCell(t.wallet), csvCell(t.user), csvCell(t.note || ""), csvCell(sharedTxt)].join(","));
+        });
+      }
+      lines.push("");
+    };
+
+    addSection("DETAIL PENGELUARAN / PEMBELIAN", txList.filter(t => t.type === "out"), false);
+    addSection("DETAIL PEMASUKAN", txList.filter(t => t.type === "in"), false);
+    addSection("DETAIL TRANSFER ANTAR DOMPET", txList.filter(t => t.type === "trf"), true);
+    addSection("DETAIL TABUNGAN / INVESTASI", txList.filter(t => t.type === "sav"), false);
+
+    const bom = "\uFEFF";
+    const blob = new Blob([bom + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Rekapan-${targetYM}-${(state.settings.familyName || "Keluarga").replace(/[^a-zA-Z0-9_-]/g, "_")}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  function exportMonthlyReportHTML(ym) {
+    const targetYM = ym || reportMonth || TODAY_STR.slice(0, 7);
+    const txList = state.transactions
+      .filter(t => (t.date || "").startsWith(targetYM))
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+    if (txList.length === 0) {
+      alert(`Belum ada transaksi pada bulan ${formatYMIndo(targetYM)}.`);
+      return;
+    }
+
+    const outList = txList.filter(t => t.type === "out");
+    const inList = txList.filter(t => t.type === "in");
+    const trfList = txList.filter(t => t.type === "trf");
+    const savList = txList.filter(t => t.type === "sav");
+
+    const totIn = inList.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totOut = outList.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totSav = savList.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totTrf = trfList.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const net = totIn - totOut;
+
+    const buildRows = (items, isTrf) => {
+      if (items.length === 0) return `<tr><td colspan="6" style="text-align:center;color:#78716c;padding:12px;">Tidak ada data pada bulan ini.</td></tr>`;
+      return items.map(t => isTrf
+        ? `<tr><td>${escHtml(t.date)}</td><td>${escHtml(t.fromWallet || "-")} → ${escHtml(t.toWallet || "-")}</td><td>${escHtml(t.user)}</td><td>${escHtml(t.note || "-")}</td><td style="text-align:right;font-weight:700;color:#2563eb;">${rp(t.amount)}</td></tr>`
+        : `<tr><td>${escHtml(t.date)}</td><td>${escHtml(t.category)}</td><td>${escHtml(t.wallet)}</td><td>${escHtml(t.user)}</td><td>${escHtml(t.note || "-")}</td><td style="text-align:right;font-weight:700;color:${t.type === 'in' ? '#059669' : (t.type === 'sav' ? '#0284c7' : '#dc2626')};">${rp(t.amount)}</td></tr>`
+      ).join("");
+    };
+
+    const docHtml = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rekapan ${formatYMIndo(targetYM)} - ${escHtml(state.settings.familyName)}</title>
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f6f5f2;color:#1c1917;margin:0;padding:20px;}
+  .wrap{max-width:860px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;box-shadow:0 4px 16px rgba(0,0,0,0.06);}
+  h1{margin:0 0 4px;font-size:22px;} .sub{color:#78716c;font-size:13px;margin-bottom:18px;}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:20px;}
+  .card{background:#fafaf9;border:1px solid #e7e5e4;border-radius:12px;padding:12px;}
+  .card span{display:block;font-size:11px;color:#78716c;} .card strong{display:block;font-size:16px;margin-top:4px;}
+  h2{font-size:15px;margin:20px 0 8px;border-bottom:2px solid #e7e5e4;padding-bottom:6px;}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  th,td{padding:8px 10px;border-bottom:1px solid #e7e5e4;text-align:left;}
+  th{background:#fafaf9;font-size:11.5px;color:#57534e;}
+  .btn-print{background:#18221d;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;float:right;}
+  @media print{body{background:#fff;padding:0;}.wrap{box-shadow:none;padding:0;}.btn-print{display:none;}}
+</style></head><body><div class="wrap">
+  <button class="btn-print" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+  <h1>Rekapan Keuangan Bulanan — ${escHtml(formatYMIndo(targetYM))}</h1>
+  <div class="sub">${escHtml(state.settings.familyName)} • Diekspor pada ${TODAY_STR}</div>
+  <div class="cards">
+    <div class="card"><span>Total Pemasukan</span><strong style="color:#059669;">${rp(totIn)}</strong></div>
+    <div class="card"><span>Total Pengeluaran</span><strong style="color:#dc2626;">${rp(totOut)}</strong></div>
+    <div class="card"><span>Tabungan Disisihkan</span><strong style="color:#0284c7;">${rp(totSav)}</strong></div>
+    <div class="card"><span>Transfer Antar Dompet</span><strong style="color:#2563eb;">${rp(totTrf)}</strong></div>
+    <div class="card"><span>Selisih Arus Kas</span><strong style="color:${net >= 0 ? '#059669' : '#dc2626'};">${rp(net)}</strong></div>
+  </div>
+  <h2>🛒 Detail Pengeluaran & Pembelian (${outList.length} transaksi)</h2>
+  <table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Dompet</th><th>Pencatat</th><th>Catatan</th><th style="text-align:right;">Nominal</th></tr></thead><tbody>${buildRows(outList, false)}</tbody></table>
+  <h2>💰 Detail Pemasukan (${inList.length} transaksi)</h2>
+  <table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Dompet</th><th>Pencatat</th><th>Catatan</th><th style="text-align:right;">Nominal</th></tr></thead><tbody>${buildRows(inList, false)}</tbody></table>
+  <h2>🔄 Detail Transfer Antar Dompet (${trfList.length} transaksi)</h2>
+  <table><thead><tr><th>Tanggal</th><th>Rute Transfer</th><th>Pencatat</th><th>Catatan</th><th style="text-align:right;">Nominal</th></tr></thead><tbody>${buildRows(trfList, true)}</tbody></table>
+  ${savList.length > 0 ? `<h2>🏛️ Detail Tabungan / Investasi (${savList.length} transaksi)</h2><table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Dompet</th><th>Pencatat</th><th>Catatan</th><th style="text-align:right;">Nominal</th></tr></thead><tbody>${buildRows(savList, false)}</tbody></table>` : ""}
+</div></body></html>`;
+
+    const blob = new Blob([docHtml], { type: "text/html;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Arsip-Rekapan-${targetYM}-${(state.settings.familyName || "Keluarga").replace(/[^a-zA-Z0-9_-]/g, "_")}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
   // HELPER FILTER RIWAYAT
@@ -3972,6 +4243,11 @@
               <div>${renderDeltaBadge(curNet, prevNet, false)}</div>
             </div>
           </div>
+
+          <div class="export-grid">
+            <button type="button" class="btn-solid" style="padding:10px;font-size:12px;" onclick="exportMonthlyReportCSV('${reportMonth}')">📥 Download CSV / Excel</button>
+            <button type="button" class="btn-green" style="padding:10px;font-size:12px;" onclick="exportMonthlyReportHTML('${reportMonth}')">📄 Arsip Lengkap (PDF/HTML)</button>
+          </div>
         </div>
 
         <div class="panel">
@@ -4199,6 +4475,7 @@
               <input type="file" accept="application/json,.json" onchange="restoreFamilyData(event)" style="display:none;">
             </label>
           </div>
+          <button type="button" class="btn-green" style="width:100%;margin-bottom:8px;background:#fef3c7;color:#92400e;" onclick="restoreLastPreBackup()">↩️ Kembalikan Cadangan Sebelum Restore Terakhir</button>
           <button type="button" class="btn-green" style="width:100%;background:#fee2e2;color:#b91c1c;" onclick="resetAll()">Reset Semua Data Awal</button>
         </div>
       `;
