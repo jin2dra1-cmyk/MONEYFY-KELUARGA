@@ -1105,10 +1105,24 @@
           <label>Kategori</label>
           <select id="fCategory" class="select"></select>
         </div>
-        <div class="field">
-          <label>Dompet</label>
+        <div class="field" id="fWalletWrap">
+          <label id="fWalletLabel">Dompet</label>
           <select id="fWallet" class="select" onchange="updateModalWalletHints()"></select>
           <div id="fWalletHint" class="wallet-bal-hint" style="display:none;"></div>
+        </div>
+      </div>
+      <div id="savSourceBlock" style="display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px;margin-bottom:10px;">
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="field" style="margin-bottom:0;">
+            <label>Potong Dari (Kas / Bank)</label>
+            <select id="fSourceWallet" class="select" onchange="updateModalWalletHints()"></select>
+            <div id="fSourceWalletHint" class="wallet-bal-hint" style="display:none;"></div>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Masuk Ke Tabungan</label>
+            <select id="fTargetSavWallet" class="select" onchange="updateModalWalletHints()"></select>
+            <div id="fTargetSavWalletHint" class="wallet-bal-hint" style="display:none;"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -1737,7 +1751,7 @@
   function getWalletBalance(wallet) {
     let bal = Number(wallet.balance || 0);
     state.transactions.forEach(t => {
-      if (t.type === "trf") {
+      if (t.type === "trf" || (t.type === "sav" && t.fromWallet && t.toWallet)) {
         if (t.fromWallet === wallet.name) bal -= Number(t.amount || 0);
         if (t.toWallet === wallet.name) bal += Number(t.amount || 0);
       } else if (t.wallet === wallet.name) {
@@ -2214,6 +2228,8 @@
     document.getElementById("chkSharedWrap").style.display = mode === "out" ? "flex" : "none";
     document.getElementById("regularFields").style.display = mode === "trf" ? "none" : "block";
     document.getElementById("transferFields").style.display = mode === "trf" ? "block" : "none";
+    document.getElementById("savSourceBlock").style.display = (mode === "sav" && !editingTxId) ? "block" : "none";
+    document.getElementById("fWalletWrap").style.display = (mode === "sav" && !editingTxId) ? "none" : "block";
 
     if (mode !== "trf") {
       const cats = state.categories[mode] || [];
@@ -2221,11 +2237,21 @@
     }
 
     if (!editingTxId && mode !== "trf") {
-      const savW = state.wallets.find(w => w.type === "Tabungan");
-      const kasW = state.wallets.find(w => w.type === "Kas");
-      if (mode === "sav" && savW) {
-        document.getElementById("fWallet").value = savW.name;
-      } else if (mode !== "sav" && kasW) {
+      const savWallets = state.wallets.filter(w => w.type === "Tabungan");
+      const kasWallets = state.wallets.filter(w => w.type === "Kas");
+      const savW = savWallets[0] || state.wallets[0];
+      const kasW = kasWallets[0] || state.wallets[0];
+
+      if (mode === "sav") {
+        const srcEl = document.getElementById("fSourceWallet");
+        const dstEl = document.getElementById("fTargetSavWallet");
+        const srcPool = kasWallets.length > 0 ? kasWallets : state.wallets;
+        const dstPool = savWallets.length > 0 ? savWallets : state.wallets;
+        if (srcEl) srcEl.innerHTML = srcPool.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)} (${rp(getWalletBalance(w))})</option>`).join("");
+        if (dstEl) dstEl.innerHTML = dstPool.map(w => `<option value="${escHtml(w.name)}">${w.icon} ${escHtml(w.name)} (${rp(getWalletBalance(w))})</option>`).join("");
+        if (kasW && srcEl) srcEl.value = kasW.name;
+        if (savW && dstEl) dstEl.value = savW.name;
+      } else if (kasW) {
         document.getElementById("fWallet").value = kasW.name;
       }
     }
@@ -2254,6 +2280,11 @@
       const toW = document.getElementById("fToWallet")?.value;
       fmtHint(document.getElementById("fFromWalletHint"), fromW, -amtInput);
       fmtHint(document.getElementById("fToWalletHint"), toW, amtInput);
+    } else if (txMode === "sav" && !editingTxId) {
+      const srcW = document.getElementById("fSourceWallet")?.value;
+      const dstW = document.getElementById("fTargetSavWallet")?.value;
+      fmtHint(document.getElementById("fSourceWalletHint"), srcW, -amtInput);
+      fmtHint(document.getElementById("fTargetSavWalletHint"), dstW, amtInput);
     } else {
       const wName = document.getElementById("fWallet")?.value;
       const sign = txMode === "out" ? -amtInput : amtInput;
@@ -2412,6 +2443,25 @@
         toWallet,
         user: document.getElementById("fUser").value,
         note: document.getElementById("fNote").value.trim() || `Transfer ${fromWallet} ke ${toWallet}`,
+        routine: false
+      };
+    } else if (txMode === "sav" && !editingTxId) {
+      const srcWallet = document.getElementById("fSourceWallet").value;
+      const dstWallet = document.getElementById("fTargetSavWallet").value;
+      if (!srcWallet || !dstWallet || srcWallet === dstWallet) {
+        alert("Pilih dompet asal (Kas/Bank) dan dompet tabungan tujuan yang berbeda.");
+        return;
+      }
+      payload = {
+        type: "sav",
+        amount,
+        date: document.getElementById("fDate").value || TODAY_STR,
+        category: document.getElementById("fCategory").value,
+        wallet: `${srcWallet} → ${dstWallet}`,
+        fromWallet: srcWallet,
+        toWallet: dstWallet,
+        user: document.getElementById("fUser").value,
+        note: document.getElementById("fNote").value.trim() || `Tabung dari ${srcWallet} ke ${dstWallet}`,
         routine: false
       };
     } else {
@@ -3429,25 +3479,44 @@
                 : ""}
             </div>
 
-            ${filteredTx.length === 0 ? '<div class="empty-txt">Tidak ada transaksi yang sesuai filter.</div>' : filteredTx.map(t => {
-              const cls = t.type === "in" ? "amt-in" : (t.type === "sav" ? "pill-tab" : (t.type === "trf" ? "amt-trf" : "amt-out"));
-              const prefix = t.type === "in" ? "+" : (t.type === "sav" ? "🏛️ " : (t.type === "trf" ? "🔄 " : "-"));
-              const cIco = getCatIcon(t.type, t.category);
-              return `
-                <div class="row-item">
-                  <div>
-                    <div class="row-title">${cIco} ${escHtml(t.note || t.category)} <span class="pill-mini pill-user">${escHtml(t.user)}</span></div>
-                    <div class="row-sub">${t.date} • ${escHtml(t.category)} • ${escHtml(t.wallet)}</div>
+            ${filteredTx.length === 0 ? '<div class="empty-txt">Tidak ada transaksi yang sesuai filter.</div>' : (() => {
+              const groups = {};
+              filteredTx.forEach(t => {
+                const ym = (t.date || "0000-00").slice(0, 7);
+                if (!groups[ym]) groups[ym] = [];
+                groups[ym].push(t);
+              });
+              return Object.keys(groups).sort((a, b) => b.localeCompare(a)).map(ym => {
+                const list = groups[ym];
+                const mOut = list.filter(x => x.type === "out").reduce((s, x) => s + Number(x.amount || 0), 0);
+                const mIn = list.filter(x => x.type === "in").reduce((s, x) => s + Number(x.amount || 0), 0);
+                return `
+                  <div style="margin-top:12px;margin-bottom:6px;padding:7px 10px;background:#f5f5f4;border-radius:10px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:800;">
+                    <span>🗓️ ${formatYMIndo(ym)} (${list.length})</span>
+                    <span><span class="amt-in">+${rp(mIn)}</span> • <span class="amt-out">-${rp(mOut)}</span></span>
                   </div>
-                  <div class="row-right">
-                    <div class="${cls}">${prefix}${rp(t.amount)}</div>
-                    <div class="act-row">
-                      <button type="button" class="btn-edit" onclick="openEditTxModal('${t.id}')">Edit</button>
-                      <button type="button" class="btn-link" onclick="delTx('${t.id}')">Hapus</button>
-                    </div>
-                  </div>
-                </div>`;
-            }).join("")}
+                  ${list.map(t => {
+                    const cls = t.type === "in" ? "amt-in" : (t.type === "sav" ? "pill-tab" : (t.type === "trf" ? "amt-trf" : "amt-out"));
+                    const prefix = t.type === "in" ? "+" : (t.type === "sav" ? "🏛️ " : (t.type === "trf" ? "🔄 " : "-"));
+                    const cIco = getCatIcon(t.type, t.category);
+                    return `
+                      <div class="row-item">
+                        <div>
+                          <div class="row-title">${cIco} ${escHtml(t.note || t.category)} <span class="pill-mini pill-user">${escHtml(t.user)}</span></div>
+                          <div class="row-sub">${t.date} • ${escHtml(t.category)} • ${escHtml(t.wallet)}</div>
+                        </div>
+                        <div class="row-right">
+                          <div class="${cls}">${prefix}${rp(t.amount)}</div>
+                          <div class="act-row">
+                            <button type="button" class="btn-edit" onclick="openEditTxModal('${t.id}')">Edit</button>
+                            <button type="button" class="btn-link" onclick="delTx('${t.id}')">Hapus</button>
+                          </div>
+                        </div>
+                      </div>`;
+                  }).join("")}
+                `;
+              }).join("");
+            })()}
           </div>
         `;
       }
@@ -4088,7 +4157,7 @@
       }
 
       const savWallets = state.wallets.filter(w => w.type === "Tabungan");
-      const savTx = state.transactions.filter(t => t.type === "sav");
+      const savTx = state.transactions.filter(t => t.type === "sav" || (t.type === "trf" && state.wallets.some(w => w.type === "Tabungan" && (w.name === t.toWallet || w.name === t.fromWallet))));
       const totalVault = savWallets.reduce((s, w) => s + getWalletBalance(w), 0);
 
       v.innerHTML = `
@@ -4302,6 +4371,33 @@
                 </div>`;
             }).join("")}
           `}
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>👛 Laporan per Dompet (${formatYMIndo(reportMonth)})</h3></div>
+          ${state.wallets.map(w => {
+            const wTx = state.transactions.filter(t => (t.date || "").startsWith(reportMonth) && (t.wallet === w.name || t.fromWallet === w.name || t.toWallet === w.name));
+            const wIn = wTx.filter(t => t.type === "in" || t.toWallet === w.name).reduce((s, t) => s + Number(t.amount || 0), 0);
+            const wOut = wTx.filter(t => t.type === "out" || t.fromWallet === w.name).reduce((s, t) => s + Number(t.amount || 0), 0);
+            return `
+              <div class="item-card" style="padding:11px 12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <div style="font-size:13.5px;font-weight:800;">${w.icon || "👛"} ${escHtml(w.name)}</div>
+                  <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">Saldo: ${rp(getWalletBalance(w))}</div>
+                </div>
+                <div class="grid-2" style="gap:6px;">
+                  <div class="box-soft" style="padding:7px 9px;">
+                    <span>Masuk / Terima</span>
+                    <strong class="amt-in" style="font-size:12.5px;">+${rp(wIn)}</strong>
+                  </div>
+                  <div class="box-soft" style="padding:7px 9px;">
+                    <span>Keluar / Potong</span>
+                    <strong class="amt-out" style="font-size:12.5px;">-${rp(wOut)}</strong>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
         </div>
       `;
     }
